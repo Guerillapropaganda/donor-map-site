@@ -39,6 +39,7 @@ http.createServer((req, res) => {
   else if (url === '/iehp-320m' || url === '/iehp' || url === '/beat-iehp-320m' || url === '/beat-iehp-320m.html') file = 'beat-iehp-320m.html';
   else if (url === '/pechanga-money' || url === '/pechanga' || url === '/beat-pechanga-money' || url === '/beat-pechanga-money.html') file = 'beat-pechanga-money.html';
   else if (url === '/calvert-earmarks' || url === '/calvert' || url === '/beat-calvert-earmarks' || url === '/beat-calvert-earmarks.html') file = 'beat-calvert-earmarks.html';
+  else if (url === '/menifee-map' || url === '/menifee' || url === '/menifee-map.html') file = 'menifee-map.html';
   else if (url === '/about' || url === '/about.html') file = 'about.html';
   else if (url === '/investigations' || url === '/investigations/' || url === '/investigations.html') file = 'investigations.html';
   if (!file) {

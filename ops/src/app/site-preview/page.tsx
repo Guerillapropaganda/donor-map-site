@@ -235,6 +235,13 @@ const PROTOTYPE_PAGES: PageEntry[] = [
     category: "meme",
   },
   {
+    title: "Menifee map (DRAFT)",
+    url: "http://localhost:8096/menifee-map",
+    description: "City-scale geographic prototype. Three layers: OpenStreetMap streets, USGS aerial imagery, and a flat hot-zone choropleth of Census tracts / ZIP codes colored by ACS resident statistics and FEC donor dollars. Zone data is built offline by scripts/build-menifee-geography.cjs from files in data/bulk/geography/ (see README there). Added 2026-12-20.",
+    status: "draft-isolated",
+    category: "chart",
+  },
+  {
     title: "Charts Prototype",
     url: "http://localhost:8096/charts",
     description: "4 reusable visualization components: DonorClassPie, DonorStripe, VotingDivergenceSparkline, MoneyFlowSankey. HTML/SVG prototype shape; needs porting to Quartz components.",
