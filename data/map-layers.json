@@ -1,0 +1,133 @@
+{
+  "_about": "Layer catalog for the organizing map (ADR-0031). Configuration, not a canonical fact store: it says where each layer comes from, what file the build script expects in data/bulk/geography/, how to join it, and what legal class it falls in. scripts/build-menifee-geography.cjs reads this; prototype/menifee-map.html renders whatever the build emits. Add a layer here, drop its file, rebuild. Download URLs are pointers for David; none of them is fetched by code.",
+  "pilot": {
+    "city": "Menifee",
+    "state_fips": "06",
+    "county_fips": "065",
+    "zips": ["92584", "92585", "92586", "92587"],
+    "legacy_city_names": ["MENIFEE", "SUN CITY", "QUAIL VALLEY", "ROMOLAND"],
+    "center": [33.6971, -117.185]
+  },
+  "use_classes": {
+    "public-aggregate": "Area statistics, nobody identified. May render on the public site once the usual publication gates pass.",
+    "public-record-entity": "Named organizations or committees from public filings (no private individuals). Public site OK; Rule 13 URL verification still applies to any citation.",
+    "restricted-individual": "Individual people at addresses. Login-only, never on the public site, held only under the source's use terms. Not built in this phase."
+  },
+  "geographies": [
+    { "id": "place", "label": "City limits", "role": "boundary", "file": "menifee-place.geojson", "id_fields": ["GEOID", "geoid"], "name_fields": ["NAME", "name", "BASENAME"],
+      "source": { "name": "Census TIGERweb Places", "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer", "license": "public domain" } },
+    { "id": "tract2020", "label": "Census tracts (2020)", "role": "zones", "file": "riverside-tracts.geojson", "id_fields": ["GEOID", "geoid", "GEOID20"], "name_fields": ["NAMELSAD"], "select": "centroid-in-place", "id_prefix": "06065",
+      "source": { "name": "Census TIGERweb Tracts (2020 vintage)", "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Tracts_Blocks/MapServer/0", "license": "public domain" } },
+    { "id": "tract2010", "label": "Census tracts (2010 lines)", "role": "zones", "file": "riverside-tracts-2010.geojson", "id_fields": ["GEOID", "geoid", "GEOID10"], "name_fields": ["NAMELSAD", "NAMELSAD10"], "select": "centroid-in-place", "id_prefix": "06065",
+      "note": "CalEnviroScreen 4.0 is published on 2010 tract lines; several Menifee tracts were split in 2020, so it gets its own geometry rather than a lossy crosswalk.",
+      "source": { "name": "Census TIGERweb 2010 Census tracts", "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/Census2010/Tracts_Blocks/MapServer", "license": "public domain" } },
+    { "id": "zcta", "label": "ZIP codes", "role": "zones", "file": "menifee-zctas.geojson", "id_fields": ["ZCTA5CE20", "ZCTA5CE10", "ZCTA5", "GEOID20", "GEOID", "BASENAME"], "select": "in-pilot-zips",
+      "source": { "name": "Census TIGERweb ZCTAs", "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/PUMA_TAD_TAZ_UGA_ZCTA/MapServer", "license": "public domain" } },
+    { "id": "precinct", "label": "Voting precincts", "role": "zones", "file": "menifee-precincts.geojson", "id_fields": ["SRPREC", "PRECINCT", "PREC", "srprec"], "name_fields": ["SRPREC", "PRECINCT"], "select": "centroid-in-place",
+      "note": "Statewide Database ships shapefiles; convert with npx mapshaper in.shp -o format=geojson. Precinct lines change every cycle, so file one geometry per election you load results for.",
+      "source": { "name": "UC Berkeley Statewide Database", "url": "https://statewidedatabase.org/", "license": "free for public use with attribution" } }
+  ],
+  "overlays": [
+    { "id": "council-districts", "title": "City council districts", "kind": "polygons", "file": "menifee-council-districts.geojson", "label_field": "DISTRICT", "status": "pending-download", "use_class": "public-aggregate",
+      "source": { "name": "City of Menifee GIS", "url": "https://www.cityofmenifee.us/", "license": "public record" } },
+    { "id": "fire-hazard", "title": "Fire hazard severity zones", "kind": "polygons", "file": "menifee-fire-hazard.geojson", "category_field": "HAZ_CLASS", "categories": { "Very High": "#e63946", "High": "#f0742e", "Moderate": "#fbbf24" }, "status": "pending-download", "use_class": "public-aggregate",
+      "source": { "name": "CAL FIRE FHSZ (LRA + SRA)", "url": "https://osfm.fire.ca.gov/what-we-do/community-wildfire-preparedness-and-mitigation/fire-hazard-severity-zones", "license": "public record" } },
+    { "id": "flood-zones", "title": "FEMA flood zones", "kind": "polygons", "file": "menifee-flood-zones.geojson", "category_field": "FLD_ZONE", "categories": { "A": "#1d4ed8", "AE": "#1d4ed8", "AO": "#1d4ed8", "X": null }, "status": "planned", "use_class": "public-aggregate",
+      "source": { "name": "FEMA National Flood Hazard Layer", "url": "https://www.fema.gov/flood-maps/national-flood-hazard-layer", "license": "public domain" } },
+    { "id": "mobile-home-parks", "title": "Mobile home parks", "kind": "points", "file": "menifee-mobile-home-parks.geojson", "label_field": "PARK_NAME", "size_field": "SPACES", "status": "pending-download", "use_class": "public-record-entity",
+      "note": "HCD registry lists park name, address and space count; geocode with the Census geocoder batch tool (public) before saving.",
+      "source": { "name": "CA HCD Mobilehome Park registry", "url": "https://www.hcd.ca.gov/", "license": "public record" } },
+    { "id": "vote-sites", "title": "Vote centers and drop boxes", "kind": "points", "file": "menifee-vote-sites.geojson", "label_field": "NAME", "status": "planned", "use_class": "public-aggregate",
+      "source": { "name": "Riverside County Registrar of Voters", "url": "https://www.voteinfo.net/", "license": "public record" } },
+    { "id": "transit-stops", "title": "Bus stops", "kind": "points", "file": "menifee-transit-stops.geojson", "label_field": "stop_name", "status": "planned", "use_class": "public-aggregate",
+      "note": "GTFS stops.txt from Riverside Transit Agency; filter to the pilot bounding box and convert lat/lon columns to points.",
+      "source": { "name": "Riverside Transit Agency GTFS", "url": "https://www.riversidetransit.com/", "license": "open data" } },
+    { "id": "subsidized-housing", "title": "HUD-assisted housing", "kind": "points", "file": "menifee-hud-housing.geojson", "label_field": "PROJECT_NAME", "size_field": "TOTAL_UNITS", "status": "planned", "use_class": "public-record-entity",
+      "source": { "name": "HUD Assisted Housing / LIHTC databases", "url": "https://hudgis-hud.opendata.arcgis.com/", "license": "public domain" } }
+  ],
+  "layers": [
+    { "id": "acs-profile", "title": "Who lives here (ACS 5-year)", "group": "People", "geographies": ["tract2020", "zcta"], "status": "pending-download", "use_class": "public-aggregate",
+      "files": { "tract2020": "acs-tracts", "zcta": "acs-zctas" }, "format": "census-api-or-csv", "vintage": "2023",
+      "source": { "name": "Census ACS 5-year Data Profiles", "url": "https://api.census.gov/data/2023/acs/acs5/profile", "license": "public domain" },
+      "fields": [
+        { "key": "population", "label": "Population", "unit": "int", "column": "DP05_0001E" },
+        { "key": "median_age", "label": "Median age", "unit": "num", "column": "DP05_0018E", "moe": "DP05_0018M" },
+        { "key": "median_hh_income", "label": "Median household income", "unit": "usd", "column": "DP03_0062E", "moe": "DP03_0062M" },
+        { "key": "poverty_pct", "label": "Poverty rate", "unit": "pct", "column": "DP03_0128PE", "moe": "DP03_0128PM" },
+        { "key": "uninsured_pct", "label": "No health insurance", "unit": "pct", "column": "DP03_0099PE", "moe": "DP03_0099PM" },
+        { "key": "renter_pct", "label": "Renters (share of homes)", "unit": "pct", "column": "DP04_0047PE", "moe": "DP04_0047PM" },
+        { "key": "no_vehicle_pct", "label": "Homes with no vehicle", "unit": "pct", "column": "DP04_0058PE", "moe": "DP04_0058PM" },
+        { "key": "bachelors_pct", "label": "Bachelor's degree or higher", "unit": "pct", "column": "DP02_0068PE", "moe": "DP02_0068PM" }
+      ],
+      "note": "Column codes are stable across recent vintages but not guaranteed; the build warns per missing column. Check the variables page for the vintage you pull." },
+    { "id": "calenviroscreen", "title": "Pollution and health burden (CalEnviroScreen 4.0)", "group": "Environment", "geographies": ["tract2010"], "status": "pending-download", "use_class": "public-aggregate",
+      "files": { "tract2010": "calenviroscreen" }, "format": "csv", "join": { "column": "Census Tract", "pad": 11 },
+      "source": { "name": "OEHHA CalEnviroScreen 4.0 results (xlsx; save the results sheet as CSV)", "url": "https://oehha.ca.gov/calenviroscreen/report/calenviroscreen-40", "license": "public record" },
+      "fields": [
+        { "key": "ces_percentile", "label": "CalEnviroScreen percentile", "unit": "num", "column": "CES 4.0 Percentile" },
+        { "key": "ces_pollution_burden", "label": "Pollution burden score", "unit": "num", "column": "Pollution Burden Score" },
+        { "key": "ces_asthma", "label": "Asthma ER visits (per 10k)", "unit": "num", "column": "Asthma" },
+        { "key": "ces_traffic", "label": "Traffic density", "unit": "num", "column": "Traffic" },
+        { "key": "ces_drinking_water", "label": "Drinking water contaminants", "unit": "num", "column": "Drinking Water" },
+        { "key": "ces_pesticides", "label": "Pesticide use", "unit": "num", "column": "Pesticides" }
+      ] },
+    { "id": "cdc-places", "title": "Health estimates (CDC PLACES)", "group": "Health", "geographies": ["tract2020"], "status": "planned", "use_class": "public-aggregate",
+      "files": { "tract2020": "cdc-places" }, "format": "csv-long", "join": { "column": "LocationName", "pad": 11 }, "pivot": { "key": "MeasureId", "value": "Data_Value" },
+      "source": { "name": "CDC PLACES tract-level data (filter to CountyName = Riverside, StateAbbr = CA)", "url": "https://data.cdc.gov/", "license": "public domain" },
+      "fields": [
+        { "key": "diabetes_pct", "label": "Diabetes (adults)", "unit": "pct", "column": "DIABETES" },
+        { "key": "mhlth_pct", "label": "Frequent poor mental health", "unit": "pct", "column": "MHLTH" },
+        { "key": "access2_pct", "label": "No insurance, age 18-64", "unit": "pct", "column": "ACCESS2" },
+        { "key": "checkup_pct", "label": "Routine checkup past year", "unit": "pct", "column": "CHECKUP" }
+      ] },
+    { "id": "registration", "title": "Voter registration by precinct", "group": "Elections", "geographies": ["precinct"], "status": "pending-download", "use_class": "public-aggregate",
+      "files": { "precinct": "precinct-registration" }, "format": "csv", "join": { "column": "SRPREC" },
+      "source": { "name": "Statewide Database registration file for the matching election", "url": "https://statewidedatabase.org/", "license": "free with attribution" },
+      "fields": [
+        { "key": "reg_total", "label": "Registered voters", "unit": "int", "column": "TOTREG_R" },
+        { "key": "reg_dem_pct", "label": "Democratic share", "unit": "pct", "column": "DEM", "derive": "pct_of:TOTREG_R" },
+        { "key": "reg_rep_pct", "label": "Republican share", "unit": "pct", "column": "REP", "derive": "pct_of:TOTREG_R" },
+        { "key": "reg_npp_pct", "label": "No party preference share", "unit": "pct", "column": "DCL", "derive": "pct_of:TOTREG_R" }
+      ],
+      "note": "SWDB column names vary slightly by file; set them after downloading. Aggregate counts only, no names." },
+    { "id": "turnout", "title": "Turnout by precinct", "group": "Elections", "geographies": ["precinct"], "status": "planned", "use_class": "public-aggregate",
+      "files": { "precinct": "precinct-results" }, "format": "csv", "join": { "column": "SRPREC" },
+      "source": { "name": "Statewide Database statement-of-vote file for the matching election", "url": "https://statewidedatabase.org/", "license": "free with attribution" },
+      "fields": [
+        { "key": "ballots_cast", "label": "Ballots cast", "unit": "int", "column": "TOTVOTE" },
+        { "key": "turnout_pct", "label": "Turnout", "unit": "pct", "column": "TOTVOTE", "derive": "pct_of:TOTREG" }
+      ] },
+    { "id": "fec-by-zip", "title": "Federal political donations (FEC)", "group": "Money", "geographies": ["zcta"], "status": "built-in", "use_class": "public-aggregate",
+      "format": "builtin:fec-itcont",
+      "source": { "name": "FEC bulk individual contributions (already on disk)", "url": "https://www.fec.gov/data/browse-data/?tab=bulk-data", "license": "public domain; 52 U.S.C. 30111(a)(4) bars use for solicitation or commercial purposes" },
+      "fields": [
+        { "key": "fec_total", "label": "Federal donations, total $", "unit": "usd" },
+        { "key": "fec_per_1000", "label": "Federal donations per 1,000 residents", "unit": "usd" },
+        { "key": "fec_donors", "label": "Distinct donors", "unit": "int" },
+        { "key": "fec_count", "label": "Itemized contributions", "unit": "int" }
+      ],
+      "note": "Aggregate by ZIP only. Never used to build a door list (federal sale-or-use restriction)." },
+    { "id": "cal-access-by-zip", "title": "State political donations (Cal-Access)", "group": "Money", "geographies": ["zcta"], "status": "planned", "use_class": "public-aggregate",
+      "format": "builtin:cal-access", "source": { "name": "Cal-Access bulk dump already ingested (data/derived/cal-access-bulk.jsonl)", "url": "https://campaignfinance.cdn.sos.ca.gov/dbwebexport.zip", "license": "public record" },
+      "fields": [ { "key": "cal_total", "label": "State donations, total $", "unit": "usd" }, { "key": "cal_donors", "label": "Distinct state donors", "unit": "int" } ],
+      "note": "Same aggregation as FEC, from RCPT_CD rows with contributor ZIP in the pilot ZIPs. Builder to be added when the Cal-Access derived file is on the build machine." },
+    { "id": "local-campaign-finance", "title": "Menifee city council donations (Form 460)", "group": "Money", "geographies": ["zcta"], "status": "planned", "use_class": "public-record-entity",
+      "files": { "zcta": "menifee-form460-schedule-a" }, "format": "csv",
+      "source": { "name": "City of Menifee campaign filings (NetFile public portal export)", "url": "https://www.cityofmenifee.us/", "license": "public record" },
+      "fields": [ { "key": "local_total", "label": "Local donations, total $", "unit": "usd" }, { "key": "local_developer_pct", "label": "Share from real estate and development", "unit": "pct" } ],
+      "note": "Most actionable money layer for local organizing. Donor names are public filings but render only as aggregates and named committees; class tagging of developer money goes through the Tier 2 vocabulary (Rule 14)." },
+    { "id": "parcel-ownership", "title": "Who owns the homes (assessor parcels)", "group": "Housing", "geographies": ["tract2020"], "status": "planned", "use_class": "public-aggregate",
+      "files": { "tract2020": "parcel-ownership-by-tract" }, "format": "csv", "join": { "column": "GEOID", "pad": 11 },
+      "source": { "name": "Riverside County Assessor parcel data (GIS open data) summarized per tract", "url": "https://gis.countyofriverside.us/", "license": "public record; check assessor terms for roll data" },
+      "fields": [ { "key": "absentee_pct", "label": "Absentee-owned homes", "unit": "pct" }, { "key": "llc_owned_pct", "label": "LLC or corporate-owned homes", "unit": "pct" }, { "key": "parcels", "label": "Residential parcels", "unit": "int" } ],
+      "note": "Needs a summarizer script once the parcel export format is known: owner mailing address != situs address => absentee; owner name matches LLC/INC/LP/TRUST patterns => corporate. Individual owner names never leave the build machine." },
+    { "id": "schools", "title": "Schools and free-lunch share", "group": "Services", "geographies": ["tract2020"], "status": "planned", "use_class": "public-aggregate",
+      "files": { "tract2020": "schools-frpm-by-tract" }, "format": "csv", "join": { "column": "GEOID", "pad": 11 },
+      "source": { "name": "CA Dept of Education FRPM file + school directory, geocoded", "url": "https://www.cde.ca.gov/ds/", "license": "public record" },
+      "fields": [ { "key": "frpm_pct", "label": "Students on free or reduced lunch (nearest school)", "unit": "pct" } ] },
+    { "id": "voter-file", "title": "Voter file (door list)", "group": "Organizing", "geographies": [], "status": "deferred", "use_class": "restricted-individual",
+      "source": { "name": "Riverside County Registrar of Voters, by application for political/journalistic/scholarly use", "url": "https://www.voteinfo.net/", "license": "restricted (Elections Code 2194)" },
+      "fields": [],
+      "note": "Deferred by David 2026-12-20. When pursued: login-only app surface, encrypted at rest, never in this repo or the public build. Separate ADR." }
+  ]
+}

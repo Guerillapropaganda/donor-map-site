@@ -92,6 +92,7 @@ a { color: var(--blue); }
 .leaflet-tooltip { background: var(--black); color: var(--cream); border: 0; border-radius: 0; font-family: var(--mono); font-size: 12px; padding: 6px 10px; box-shadow: none; }
 .leaflet-tooltip:before { display: none; }
 .leaflet-tooltip b { color: var(--yellow); }
+.leaflet-tooltip.overlay-label { background: transparent; color: var(--black); font-family: var(--mono); font-weight: 700; font-size: 11px; letter-spacing: 0.5px; text-transform: uppercase; padding: 0; text-shadow: 0 0 3px var(--cream), 0 0 3px var(--cream); pointer-events: none; }
 
 /* ---------- side panel ---------- */
 .panel { border-left: 3px solid var(--black); background: var(--cream); display: flex; flex-direction: column; }
@@ -121,6 +122,18 @@ a { color: var(--blue); }
 .legend .step:last-child .swatch { border-right: 2px solid var(--black); }
 .legend .lbl { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 3px; }
 .legend .nodata .swatch { background: repeating-linear-gradient(45deg, var(--cream), var(--cream) 3px, var(--line) 3px, var(--line) 6px); border-right: 2px solid var(--black); }
+
+/* ---------- overlays control ---------- */
+.overlays { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+.overlays .title { font-family: var(--mono); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+.overlay-list { display: flex; flex-wrap: wrap; gap: 0; border: 2px solid var(--black); }
+.overlay-list label { font-family: var(--sans); font-weight: 700; font-size: 12px; padding: 7px 12px; border-right: 2px solid var(--black); cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--cream); }
+.overlay-list label:last-child { border-right: 0; }
+.overlay-list label.on { background: var(--black); color: var(--cream); }
+.overlay-list input { width: 14px; height: 14px; accent-color: var(--yellow); margin: 0; }
+.overlay-legend .chip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--muted); margin-right: 12px; }
+.overlay-legend .chip i { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--black); }
+.overlay-legend .chip i.dot { border-radius: 50%; }
 
 /* ---------- no-data overlay ---------- */
 .nodata-card { position: absolute; z-index: 800; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--cream); border: 3px solid var(--black); padding: 24px 28px; max-width: 520px; width: calc(100% - 40px); }
@@ -157,7 +170,7 @@ a { color: var(--blue); }
 
   <section class="hero">
     <h1>Menifee, <em>mapped.</em></h1>
-    <p class="deck">One city, three ways of seeing it. <strong>Streets</strong> is the map on your phone. <strong>Overhead</strong> is the aerial photograph. <strong>Hot zones</strong> throws both away and colors the city by one number at a time: who lives where, and where the political money comes from.</p>
+    <p class="deck">One city, three ways of seeing it, and any public dataset laid on top. <strong>Streets</strong> is the map on your phone. <strong>Overhead</strong> is the aerial photograph. <strong>Hot zones</strong> throws both away and colors the city by one number at a time: who lives where, and where the political money comes from.</p>
   </section>
 
   <div class="controls">
@@ -169,10 +182,7 @@ a { color: var(--blue); }
     <div class="hot-controls" id="hot-controls">
       <div class="field">
         <label for="geo-seg">Cut the city into</label>
-        <div class="seg" id="geo-seg" role="group" aria-label="Geography">
-          <button type="button" data-geo="tract" aria-pressed="true">Census tracts</button>
-          <button type="button" data-geo="zcta" aria-pressed="false">ZIP codes</button>
-        </div>
+        <div class="seg" id="geo-seg" role="group" aria-label="Geography"></div>
       </div>
       <div class="field">
         <label for="stat-select">Color by</label>
@@ -181,7 +191,13 @@ a { color: var(--blue); }
     </div>
   </div>
 
+  <div class="overlays" id="overlays" hidden>
+    <span class="title">Overlays</span>
+    <div class="overlay-list" id="overlay-list"></div>
+  </div>
+
   <div class="legend" id="legend"></div>
+  <div class="legend overlay-legend" id="overlay-legend"></div>
 
   <div class="stage">
     <div class="map-shell">
@@ -234,26 +250,24 @@ a { color: var(--blue); }
   'use strict';
 
   var DATA = JSON.parse(document.getElementById('menifee-data').textContent || '{}');
-  var CENTER = [33.6971, -117.1850];
+  var CENTER = (DATA.pilot && DATA.pilot.center) || [33.6971, -117.1850];
   var ZOOM = 12;
 
   // Five flat steps, low to high. No gradients: each zone is one solid fill.
   var RAMP = ['#ece6dd', '#fcd34d', '#fbbf24', '#f0742e', '#e63946'];
+  var OVERLAY_COLORS = ['#1d4ed8', '#16a34a', '#e63946', '#0a0a0a', '#f0742e'];
 
-  var STATS = {
-    poverty_pct:      { label: 'Poverty rate', unit: 'pct', geos: ['tract', 'zcta'], source: 'ACS DP03_0128PE', moe: 'poverty_pct_moe' },
-    median_hh_income: { label: 'Median household income', unit: 'usd', geos: ['tract', 'zcta'], source: 'ACS DP03_0062E', moe: 'median_hh_income_moe' },
-    renter_pct:       { label: 'Renters (share of homes)', unit: 'pct', geos: ['tract', 'zcta'], source: 'ACS DP04_0047PE', moe: 'renter_pct_moe' },
-    population:       { label: 'Population', unit: 'int', geos: ['tract', 'zcta'], source: 'ACS DP05_0001E' },
-    fec_total:        { label: 'Federal donations, total $', unit: 'usd', geos: ['zcta'], source: 'FEC bulk itcont' },
-    fec_per_1000:     { label: 'Federal donations per 1,000 residents', unit: 'usd', geos: ['zcta'], source: 'FEC bulk itcont / ACS DP05_0001E' },
-    fec_donors:       { label: 'Distinct donors', unit: 'int', geos: ['zcta'], source: 'FEC bulk itcont' },
-    fec_count:        { label: 'Itemized contributions', unit: 'int', geos: ['zcta'], source: 'FEC bulk itcont' }
-  };
+  // Statistics and geographies come from the build, which reads data/map-layers.json.
+  var STATS = {};
+  (DATA.stats || []).forEach(function (st) { STATS[st.key] = st; });
+  var GEOS = Object.keys(DATA.geographies || {}).filter(function (k) {
+    var g = DATA.geographies[k]; return g && g.features && g.features.length;
+  });
+  var OVERLAYS = DATA.overlays || [];
 
-  var state = { layer: 'streets', geo: 'tract', stat: 'poverty_pct', pinned: null };
+  var state = { layer: 'streets', geo: GEOS[0] || null, stat: null, pinned: null, overlays: {} };
 
-  var map = L.map('map', { center: CENTER, zoom: ZOOM, zoomControl: false, attributionControl: true, preferCanvas: false });
+  var map = L.map('map', { center: CENTER, zoom: ZOOM, zoomControl: false, attributionControl: true });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   map.attributionControl.setPrefix('');
 
@@ -269,24 +283,22 @@ a { color: var(--blue); }
 
   var placeLayer = null;
   if (DATA.place && DATA.place.geometry) {
-    placeLayer = L.geoJSON(DATA.place, {
-      style: { color: '#0a0a0a', weight: 3, dashArray: '8 6', fill: false, interactive: false }
-    });
+    placeLayer = L.geoJSON(DATA.place, { style: { color: '#0a0a0a', weight: 3, dashArray: '8 6', fill: false, interactive: false } });
   }
-
   var zoneLayer = null;
+  var overlayLayers = {};
+  var overlayPane = map.createPane('overlays'); overlayPane.style.zIndex = 450;
 
   // ---------- helpers ----------
   function fmt(v, unit) {
     if (v === null || v === undefined || isNaN(v)) return 'n/a';
     if (unit === 'pct') return (Math.round(v * 10) / 10).toFixed(1) + '%';
     if (unit === 'usd') return '$' + Math.round(v).toLocaleString('en-US');
+    if (unit === 'num') return (Math.round(v * 10) / 10).toLocaleString('en-US');
     return Math.round(v).toLocaleString('en-US');
   }
-  function fmtMoe(v, unit) {
-    if (v === null || v === undefined || isNaN(v)) return '';
-    return '\u00b1 ' + fmt(v, unit).replace(/^\$/, '$');
-  }
+  function fmtMoe(v, unit) { return (v === null || v === undefined || isNaN(v)) ? '' : '\u00b1 ' + fmt(v, unit); }
+  function esc(t) { return String(t === null || t === undefined ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function quantileBreaks(values, n) {
     var sorted = values.filter(function (v) { return v !== null && v !== undefined && !isNaN(v); }).sort(function (a, b) { return a - b; });
     if (!sorted.length) return [];
@@ -300,7 +312,6 @@ a { color: var(--blue); }
     }
     return breaks;
   }
-  // Pick k fills out of the ramp, always keeping the low and high ends.
   function rampFor(k) {
     if (k >= RAMP.length) return RAMP;
     if (k <= 1) return [RAMP[0]];
@@ -313,49 +324,135 @@ a { color: var(--blue); }
     for (var i = 0; i < breaks.length; i++) if (v < breaks[i]) return i;
     return breaks.length;
   }
-  function featureName(f) {
-    var p = f.properties || {};
-    return p.name || p.NAME || p.GEOID || 'Zone';
-  }
-  function statValue(f, key) {
-    var p = f.properties || {};
-    var v = p[key];
-    return (v === null || v === undefined || v === '') ? null : Number(v);
-  }
+  function featureName(f) { var p = f.properties || {}; return p.name || p.NAME || p.geoid || 'Zone'; }
+  function statValue(f, key) { var v = (f.properties || {})[key]; return (v === null || v === undefined || v === '') ? null : Number(v); }
+  function statsForGeo(geo) { return Object.keys(STATS).filter(function (k) { return STATS[k].geos.indexOf(geo) !== -1; }); }
+  function geoLabel(geo) { return (DATA.geographies[geo] && DATA.geographies[geo].label) || geo; }
 
-  // ---------- rendering ----------
+  // ---------- controls ----------
   function setLayerButtons() {
-    document.querySelectorAll('.layer-switch button').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b.dataset.layer === state.layer));
-    });
+    document.querySelectorAll('.layer-switch button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.layer === state.layer)); });
     document.getElementById('hot-controls').classList.toggle('on', state.layer === 'hot');
     document.getElementById('legend').classList.toggle('on', state.layer === 'hot' && !!zoneLayer);
   }
-
+  function buildGeoSeg() {
+    var seg = document.getElementById('geo-seg');
+    seg.innerHTML = '';
+    GEOS.forEach(function (g) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.dataset.geo = g; b.textContent = geoLabel(g);
+      b.setAttribute('aria-pressed', String(g === state.geo));
+      b.addEventListener('click', function () {
+        state.geo = g; state.pinned = null;
+        seg.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        fillStatSelect(); drawZones(); renderPanel(null, false);
+      });
+      seg.appendChild(b);
+    });
+    if (!GEOS.length) { var e = document.createElement('span'); e.className = 'lbl'; e.style.padding = '8px 12px'; e.style.fontSize = '12px'; e.textContent = 'none built'; seg.appendChild(e); }
+  }
   function fillStatSelect() {
     var sel = document.getElementById('stat-select');
     sel.innerHTML = '';
-    Object.keys(STATS).forEach(function (key) {
-      var s = STATS[key];
-      if (s.geos.indexOf(state.geo) === -1) return;
-      var o = document.createElement('option');
-      o.value = key; o.textContent = s.label;
-      sel.appendChild(o);
+    var groups = {};
+    statsForGeo(state.geo).forEach(function (k) { var g = STATS[k].group || 'Other'; (groups[g] = groups[g] || []).push(k); });
+    Object.keys(groups).forEach(function (g) {
+      var og = document.createElement('optgroup'); og.label = g;
+      groups[g].forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = STATS[k].label; og.appendChild(o); });
+      sel.appendChild(og);
     });
-    if (!STATS[state.stat] || STATS[state.stat].geos.indexOf(state.geo) === -1) state.stat = sel.options[0] ? sel.options[0].value : null;
+    if (!state.stat || !STATS[state.stat] || STATS[state.stat].geos.indexOf(state.geo) === -1) state.stat = sel.options[0] ? sel.options[0].value : null;
     if (state.stat) sel.value = state.stat;
   }
-
-  function currentCollection() {
-    var g = DATA.geographies || {};
-    return g[state.geo] && g[state.geo].features && g[state.geo].features.length ? g[state.geo] : null;
+  function buildOverlayControls() {
+    var wrap = document.getElementById('overlays');
+    var list = document.getElementById('overlay-list');
+    if (!OVERLAYS.length) { wrap.hidden = true; return; }
+    wrap.hidden = false; list.innerHTML = '';
+    OVERLAYS.forEach(function (o, i) {
+      var lab = document.createElement('label');
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.overlay = o.id;
+      cb.addEventListener('change', function () { state.overlays[o.id] = cb.checked; lab.classList.toggle('on', cb.checked); drawOverlay(o, i, cb.checked); drawOverlayLegend(); });
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(o.title));
+      list.appendChild(lab);
+    });
   }
 
+  // ---------- overlays ----------
+  function overlayColor(o, i, f) {
+    if (o.category_field && o.categories) {
+      var c = o.categories[(f.properties || {})[o.category_field]];
+      return c === undefined ? OVERLAY_COLORS[i % OVERLAY_COLORS.length] : c;
+    }
+    return OVERLAY_COLORS[i % OVERLAY_COLORS.length];
+  }
+  function drawOverlay(o, i, on) {
+    if (overlayLayers[o.id]) { map.removeLayer(overlayLayers[o.id]); delete overlayLayers[o.id]; }
+    if (!on) return;
+    var layer;
+    if (o.kind === 'points') {
+      var sizes = o.size_field ? o.features.map(function (f) { return Number((f.properties || {})[o.size_field]) || 0; }) : [];
+      var maxS = sizes.length ? Math.max.apply(null, sizes) : 0;
+      layer = L.geoJSON(o, {
+        pane: 'overlays',
+        pointToLayer: function (f, latlng) {
+          var sz = o.size_field ? Number((f.properties || {})[o.size_field]) || 0 : 0;
+          var r = maxS ? 5 + 11 * Math.sqrt(sz / maxS) : 7;
+          return L.circleMarker(latlng, { pane: 'overlays', radius: r, color: '#0a0a0a', weight: 2, fillColor: overlayColor(o, i, f), fillOpacity: 0.9 });
+        },
+        onEachFeature: function (f, l) {
+          var p = f.properties || {};
+          var t = '<b>' + esc(o.label_field ? p[o.label_field] : o.title) + '</b>';
+          if (o.size_field && p[o.size_field] !== undefined) t += '<br>' + esc(o.size_field.toLowerCase().replace(/_/g, ' ')) + ': ' + esc(p[o.size_field]);
+          l.bindTooltip(t, { direction: 'top' });
+        }
+      });
+    } else {
+      // Polygon overlays are context, not targets: they never take the mouse,
+      // so the zones underneath stay hoverable. Labels go on as fixed tooltips.
+      layer = L.geoJSON(o, {
+        pane: 'overlays',
+        interactive: false,
+        style: function (f) {
+          var c = overlayColor(o, i, f);
+          var hidden = o.category_field && o.categories && o.categories[(f.properties || {})[o.category_field]] === null;
+          return hidden ? { opacity: 0, fillOpacity: 0 } : { color: c, weight: 2.5, fillColor: c, fillOpacity: o.category_field ? 0.28 : 0.06, dashArray: o.category_field ? null : '2 6' };
+        },
+        onEachFeature: function (f, l) {
+          var p = f.properties || {};
+          var t = o.label_field && p[o.label_field] !== undefined ? esc(o.title.replace(/s$/, '')) + ' ' + esc(p[o.label_field]) : (o.category_field && p[o.category_field] !== undefined ? esc(p[o.category_field]) : null);
+          if (t) l.bindTooltip(t, { permanent: true, direction: 'center', className: 'overlay-label', interactive: false });
+        }
+      });
+    }
+    layer.addTo(map);
+    overlayLayers[o.id] = layer;
+  }
+  function drawOverlayLegend() {
+    var el = document.getElementById('overlay-legend');
+    var html = '';
+    OVERLAYS.forEach(function (o, i) {
+      if (!state.overlays[o.id]) return;
+      if (o.category_field && o.categories) {
+        Object.keys(o.categories).forEach(function (k) { if (o.categories[k]) html += '<span class="chip"><i style="background:' + o.categories[k] + '"></i>' + esc(o.title) + ': ' + esc(k) + '</span>'; });
+      } else {
+        html += '<span class="chip"><i class="' + (o.kind === 'points' ? 'dot' : '') + '" style="background:' + OVERLAY_COLORS[i % OVERLAY_COLORS.length] + (o.kind === 'points' ? '' : '33') + '"></i>' + esc(o.title) + (o.source ? ' <span style="color:#999">(' + esc(o.source) + ')</span>' : '') + '</span>';
+      }
+    });
+    el.innerHTML = html;
+    el.classList.toggle('on', !!html);
+  }
+
+  // ---------- hot zones ----------
+  function currentCollection() {
+    var g = DATA.geographies || {};
+    return state.geo && g[state.geo] && g[state.geo].features && g[state.geo].features.length ? g[state.geo] : null;
+  }
   function drawLegend(breaks, unit, hasNoData) {
     var el = document.getElementById('legend');
     var s = STATS[state.stat];
     var ramp = rampFor(breaks.length + 1);
-    var html = '<div class="title">' + s.label + ' · low to high</div><div class="steps">';
+    var html = '<div class="title">' + esc(s.label) + ' · low to high</div><div class="steps">';
     for (var i = 0; i < ramp.length; i++) {
       var lo = i === 0 ? null : breaks[i - 1];
       var hi = i === ramp.length - 1 ? null : breaks[i];
@@ -370,7 +467,6 @@ a { color: var(--blue); }
     if (hasNoData) html += '<div class="step nodata"><div class="swatch"></div><div class="lbl">no estimate</div></div>';
     el.innerHTML = html;
   }
-
   function renderPanel(f, pinned) {
     var head = document.getElementById('panel-head');
     var body = document.getElementById('panel-body');
@@ -380,34 +476,30 @@ a { color: var(--blue); }
       return;
     }
     var p = f.properties || {};
-    head.textContent = (pinned ? 'Pinned · ' : 'Hovering · ') + (state.geo === 'tract' ? 'Census tract' : 'ZIP code');
-    var html = '<h2>' + featureName(f) + '</h2>';
-    html += '<div class="sub">' + (p.geoid || p.GEOID || '') + (p.share_in_city !== undefined && p.share_in_city !== null ? ' · ' + Math.round(p.share_in_city * 100) + '% inside city limits' : '') + '</div>';
-    Object.keys(STATS).forEach(function (key) {
+    head.textContent = (pinned ? 'Pinned · ' : 'Hovering · ') + geoLabel(state.geo);
+    var html = '<h2>' + esc(featureName(f)) + '</h2>';
+    html += '<div class="sub">' + esc(p.geoid || '') + (p.share_in_city !== undefined && p.share_in_city !== null ? ' · ' + Math.round(p.share_in_city * 100) + '% inside city limits' : '') + '</div>';
+    var lastGroup = null;
+    statsForGeo(state.geo).forEach(function (key) {
       var s = STATS[key];
-      if (s.geos.indexOf(state.geo) === -1) return;
+      if (s.group !== lastGroup) { html += '<div class="list"><h3>' + esc(s.group || 'Other') + '</h3></div>'; lastGroup = s.group; }
       var v = statValue(f, key);
       var moe = s.moe ? statValue(f, s.moe) : null;
-      html += '<div class="stat-row' + (key === state.stat ? ' active' : '') + '"><div class="k">' + s.label + '<br><span style="font-family:var(--mono);font-size:10px;color:var(--muted)">' + s.source + '</span></div>';
+      html += '<div class="stat-row' + (key === state.stat ? ' active' : '') + '"><div class="k">' + esc(s.label) + '<br><span style="font-family:var(--mono);font-size:10px;color:var(--muted)">' + esc(s.source) + '</span></div>';
       html += '<div class="v">' + fmt(v, s.unit) + (moe !== null ? '<small>' + fmtMoe(moe, s.unit) + '</small>' : '') + '</div></div>';
     });
-    if (state.geo === 'zcta' && p.fec_top_committees && p.fec_top_committees.length) {
-      html += '<div class="list"><h3>Where the money went (top committees)</h3><ol>';
-      p.fec_top_committees.slice(0, 8).forEach(function (c) {
-        html += '<li>' + (c.name || c.id) + ' <span>' + fmt(c.amount, 'usd') + '</span></li>';
-      });
+    if (p.fec_top_committees && p.fec_top_committees.length) {
+      html += '<div class="list"><h3>Where the federal money went (top committees)</h3><ol>';
+      p.fec_top_committees.slice(0, 8).forEach(function (c) { html += '<li>' + esc(c.name || c.id) + ' <span>' + fmt(c.amount, 'usd') + '</span></li>'; });
       html += '</ol></div>';
     }
-    if (state.geo === 'zcta' && p.fec_top_employers && p.fec_top_employers.length) {
-      html += '<div class="list"><h3>Top listed employers</h3><ol>';
-      p.fec_top_employers.slice(0, 5).forEach(function (c) {
-        html += '<li>' + c.name + ' <span>' + fmt(c.amount, 'usd') + '</span></li>';
-      });
+    if (p.fec_top_employers && p.fec_top_employers.length) {
+      html += '<div class="list"><h3>Top listed employers of donors</h3><ol>';
+      p.fec_top_employers.slice(0, 5).forEach(function (c) { html += '<li>' + esc(c.name) + ' <span>' + fmt(c.amount, 'usd') + '</span></li>'; });
       html += '</ol></div>';
     }
     body.innerHTML = html;
   }
-
   function drawZones() {
     if (zoneLayer) { map.removeLayer(zoneLayer); zoneLayer = null; }
     var fc = currentCollection();
@@ -427,28 +519,14 @@ a { color: var(--blue); }
     zoneLayer = L.geoJSON(fc, {
       style: function (f) {
         var ci = classIndex(statValue(f, state.stat), breaks);
-        return {
-          color: '#0a0a0a', weight: 2, opacity: 1,
-          fillColor: ci < 0 ? '#ffffff' : ramp[ci],
-          fillOpacity: ci < 0 ? 0.35 : 0.92,
-          dashArray: ci < 0 ? '3 3' : null
-        };
+        return { color: '#0a0a0a', weight: 2, opacity: 1, fillColor: ci < 0 ? '#ffffff' : ramp[ci], fillOpacity: ci < 0 ? 0.35 : 0.92, dashArray: ci < 0 ? '3 3' : null };
       },
       onEachFeature: function (f, layer) {
         var v = statValue(f, state.stat);
-        layer.bindTooltip('<b>' + featureName(f) + '</b><br>' + s.label + ': ' + fmt(v, s.unit), { sticky: true, direction: 'top' });
-        layer.on('mouseover', function () {
-          layer.setStyle({ weight: 4 });
-          if (!state.pinned) renderPanel(f, false);
-        });
-        layer.on('mouseout', function () {
-          zoneLayer.resetStyle(layer);
-          if (!state.pinned) renderPanel(null, false);
-        });
-        layer.on('click', function () {
-          state.pinned = (state.pinned === f) ? null : f;
-          renderPanel(state.pinned || f, !!state.pinned);
-        });
+        layer.bindTooltip('<b>' + esc(featureName(f)) + '</b><br>' + esc(s.label) + ': ' + fmt(v, s.unit), { sticky: true, direction: 'top' });
+        layer.on('mouseover', function () { layer.setStyle({ weight: 4 }); if (!state.pinned) renderPanel(f, false); });
+        layer.on('mouseout', function () { zoneLayer.resetStyle(layer); if (!state.pinned) renderPanel(null, false); });
+        layer.on('click', function () { state.pinned = (state.pinned === f) ? null : f; renderPanel(state.pinned || f, !!state.pinned); });
       }
     }).addTo(map);
     if (placeLayer) placeLayer.bringToFront();
@@ -480,6 +558,7 @@ a { color: var(--blue); }
       var fc = currentCollection();
       if (fc) { try { map.fitBounds(L.geoJSON(fc).getBounds(), { padding: [12, 12] }); } catch (e) {} }
     }
+    Object.keys(overlayLayers).forEach(function (id) { overlayLayers[id].bringToFront(); });
     setLayerButtons();
     renderPanel(state.pinned, !!state.pinned);
   }
@@ -488,22 +567,16 @@ a { color: var(--blue); }
   document.querySelectorAll('.layer-switch button').forEach(function (b) {
     b.addEventListener('click', function () { state.layer = b.dataset.layer; applyLayer(); });
   });
-  document.querySelectorAll('#geo-seg button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      state.geo = b.dataset.geo; state.pinned = null;
-      document.querySelectorAll('#geo-seg button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-      fillStatSelect(); drawZones(); renderPanel(null, false);
-    });
-  });
-  document.getElementById('stat-select').addEventListener('change', function (e) {
-    state.stat = e.target.value; drawZones();
-  });
+  document.getElementById('stat-select').addEventListener('change', function (e) { state.stat = e.target.value; drawZones(); });
+  buildGeoSeg();
+  buildOverlayControls();
 
   var stamp = document.getElementById('build-stamp');
   if (DATA.status === 'empty' || !DATA.built_at) {
     stamp.textContent = 'Zone data: not built yet. Street and overhead layers work without it.';
   } else {
-    stamp.textContent = 'Zone data built ' + DATA.built_at.slice(0, 10) + ' · ACS ' + (DATA.acs_vintage || 'n/a') + ' 5-year · FEC cycles ' + ((DATA.fec_cycles || []).join(', ') || 'none loaded');
+    var built = (DATA.layer_status || []).filter(function (l) { return l.status === 'built'; }).map(function (l) { return l.title; });
+    stamp.textContent = 'Zone data built ' + DATA.built_at.slice(0, 10) + ' · layers: ' + (built.join('; ') || 'none') + (DATA.acs_vintage ? ' · ACS ' + DATA.acs_vintage + ' 5-year' : '') + ((DATA.fec_cycles || []).length ? ' · FEC cycles ' + DATA.fec_cycles.join(', ') : '') + (OVERLAYS.length ? ' · overlays: ' + OVERLAYS.map(function (o) { return o.title; }).join('; ') : '');
   }
 
   if (placeLayer) { try { map.fitBounds(placeLayer.getBounds(), { padding: [12, 12] }); } catch (e) {} }

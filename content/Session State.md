@@ -1,7 +1,31 @@
 ---
 title: Session State
 type: system
-last-updated: 2026-05-12-day3-pratt-shipped-to-production
+last-updated: 2026-12-20-organizing-map-phase1
+---
+
+## HANDOFF, 2026-12-20 (Code Claude, cloud session · organizing map Phase 0 + 1 · ADR-0031)
+
+**Context:** Branch `claude/epic-knuth-w9tk1x`, not merged to v4. David asked for a geographic map of Menifee with street / overhead / hot-zone layers, then widened it to an organizing tool ("Google Maps for data") that runs on a computer now and a phone later. Voter-file application explicitly deferred by David.
+
+### Shipped
+- `prototype/menifee-map.html` at `/menifee-map` (prototype server + ops Site Preview, draft-isolated). Streets (OSM tiles), Overhead (USGS NAIP tiles), Hot zones (flat choropleth, five steps, legend, pinned detail panel, overlay toggles). Page builds its geography switch, grouped statistic dropdown and overlay list from the inlined data block.
+- `data/map-layers.json`: layer catalog (5 geographies, 11 statistical layers, 7 overlays), each with source, license, expected file, join rule, field map, status and `use_class` (public-aggregate / public-record-entity / restricted-individual).
+- `scripts/build-menifee-geography.cjs`: catalog-driven offline build. `--list` shows expected files vs disk; `--dry-run`; inlines output between MENIFEE-DATA markers. FEC itcont aggregated by pilot ZIP through the shared bulk helper (David's `C:\donor-map-data\bulk\Contributions by Individuals`). No network fetches.
+- `data/bulk/geography/README.md`: download pointers (TIGERweb, Census API, OEHHA, SWDB). URLs untested from the container.
+- `content/Decisions/0031-organizing-map-app.md`: accepted. Legal classes, catalog, phases 0-4.
+
+### Verified
+- Synthetic fixture end to end (4 geographies, CSV join on 2010 tract ids, long-format pivot path, derived pct_of fields, FEC filter incl. memo-row and 9-digit ZIP handling, 3 overlays). Headless Chromium render, zero script errors. Fixture lives in the scratchpad only; nothing fake committed.
+- Pre-commit hooks are NOT installed in this clone (no node_modules). Manual em-dash + banned-vocab scan clean on every new file.
+
+### Open / next
+1. David drops the first five downloads (place, 2020 tracts, ZCTAs, two ACS files) into `data/bulk/geography/`, runs the build, confirms real shapes render. Then CalEnviroScreen (needs 2010 tract geometry too), precincts + registration from SWDB.
+2. Builders still to write (Phase 2): Cal-Access by ZIP, parcel-ownership summarizer, Form 460 aggregation, schools FRPM.
+3. Cloudflare headers must allow tile.openstreetmap.org, basemap.nationalmap.gov, unpkg.com before any public route.
+4. Phase 3: MapLibre + web-app manifest + service worker (installable on phone). Phase 4 (turf, door logging) gated on voter-file ADR.
+5. Previously noted canonical-totals-reconciliation gate failure (McConnell / SLF) was not touched this session; status unknown.
+
 ---
 
 ## HANDOFF — 2026-05-12 DAY 3 (cc_goofy-meninsky continuation, Code Claude · Pratt beat SHIPPED TO PRODUCTION · restructure into 3 pages · meme kit · distribution support)
